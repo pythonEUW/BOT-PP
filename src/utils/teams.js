@@ -2,8 +2,8 @@ const { ChannelType } = require('discord.js');
 const config = require('../config');
 
 /**
- * Helpers d'équipes (refactor des rôles "team 1"/"team 2" de l'ancien BOT-PP).
- * blue = team 1 (salon "TEAM 1"), red = team 2 (salon "TEAM 2").
+ * Helpers d'équipes (refactor des rôles de l'ancien BOT-PP).
+ * blue = rôle "blue side" (salon vocal "BLUE SIDE"), red = rôle "red side" (salon "RED SIDE").
  */
 
 const TEAM_COLORS = { blue: '#3498db', red: '#e74c3c' };
@@ -18,8 +18,11 @@ async function getOrCreateTeamRole(guild, color) {
     return role;
 }
 
+// Anciens noms de rôles (avant renommage) : /reset les retire aussi s'ils existent encore
+const LEGACY_ROLE_NAMES = ['team 1', 'team 2'];
+
 async function removeTeamRoles(guild) {
-    const roles = Object.values(config.TEAM_ROLES)
+    const roles = [...Object.values(config.TEAM_ROLES), ...LEGACY_ROLE_NAMES]
         .map(name => guild.roles.cache.find(r => r.name === name))
         .filter(Boolean);
     for (const role of roles) {

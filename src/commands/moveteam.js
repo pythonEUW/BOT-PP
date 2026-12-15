@@ -4,14 +4,14 @@ const config = require('../config');
 
 /**
  * Refactor de l'ancien `!moveteam` de BOT-PP :
- * déplace les membres ayant le rôle "team 1" / "team 2" vers les salons vocaux
- * "TEAM 1" / "TEAM 2" (créés si absents).
+ * déplace les membres ayant le rôle "blue side" / "red side" vers les salons vocaux
+ * "BLUE SIDE" / "RED SIDE" (créés si absents).
  */
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('moveteam')
-        .setDescription('Déplace les membres des rôles team 1 / team 2 vers leurs salons vocaux dédiés.'),
+        .setDescription('Déplace les membres des rôles blue side / red side vers leurs salons vocaux dédiés.'),
 
     async execute(interaction) {
         const botMember = await interaction.guild.members.fetchMe();
@@ -43,7 +43,7 @@ module.exports = {
         if (moved > 0) {
             await interaction.reply(`✅ ${moved} membre(s) déplacé(s) vers leurs salons d'équipe${errors.length ? ` (échoué pour : ${errors.join(', ')})` : ''}.`);
         } else {
-            await interaction.reply('ℹ️ Aucun membre à déplacer (rôles team 1/team 2 absents ou personne en vocal).');
+            await interaction.reply('ℹ️ Aucun membre à déplacer (rôles blue side/red side absents ou personne en vocal).');
         }
     },
 };

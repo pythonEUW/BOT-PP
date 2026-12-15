@@ -26,7 +26,7 @@ module.exports = {
             .setRequired(false))
         .addStringOption(o => o.setName('tier_min').setDescription('Filtre : classe minimale incluse (ex: Gold)').addChoices(...tierChoices).setRequired(false))
         .addStringOption(o => o.setName('tier_max').setDescription('Filtre : classe maximale incluse (ex: Platine)').addChoices(...tierChoices).setRequired(false))
-        .addBooleanOption(o => o.setName('attribuer_roles').setDescription('Donner les rôles team 1 / team 2 (défaut : oui)').setRequired(false))
+        .addBooleanOption(o => o.setName('attribuer_roles').setDescription('Donner les rôles blue side / red side (défaut : oui)').setRequired(false))
         .addBooleanOption(o => o.setName('afficher_lanes').setDescription('Proposer une répartition des lanes (défaut : oui)').setRequired(false)),
 
     async execute(interaction) {
@@ -128,8 +128,8 @@ module.exports = {
             .setTitle('⚖️ Équilibrage des équipes')
             .setDescription(`Source : ${source === 'ranked' ? '🏅 elo LoL classé (tier + LP)' : '⭐ elo interne'}${minTier || maxTier ? ` — filtre classe : ${minTier || '—'} → ${maxTier || '—'}` : ''}`)
             .addFields(
-                { name: `${TEAM_EMOJI.blue} Team 1 — somme ${diffA.toFixed(1)}`, value: teamLine(teamA, lanesA), inline: true },
-                { name: `${TEAM_EMOJI.red} Team 2 — somme ${diffB.toFixed(1)}`, value: teamLine(teamB, lanesB), inline: true },
+                { name: `${TEAM_EMOJI.blue} Blue side — somme ${diffA.toFixed(1)}`, value: teamLine(teamA, lanesA), inline: true },
+                { name: `${TEAM_EMOJI.red} Red side — somme ${diffB.toFixed(1)}`, value: teamLine(teamB, lanesB), inline: true },
                 { name: '📏 Différence', value: `**${diff.toFixed(1)}** point(s) — split optimal`, inline: false },
             )
             .setColor('#f39c12');
@@ -144,7 +144,7 @@ module.exports = {
             const roleRed = await getOrCreateTeamRole(interaction.guild, 'red');
             for (const p of teamA) await p.member.roles.add(roleBlue).catch(() => {});
             for (const p of teamB) await p.member.roles.add(roleRed).catch(() => {});
-            embed.addFields({ name: '🏷️ Rôles', value: 'Rôles `team 1` / `team 2` attribués. `/moveteam` pour déplacer tout le monde, `/result` après la game.' });
+            embed.addFields({ name: '🏷️ Rôles', value: 'Rôles `blue side` / `red side` attribués. `/moveteam` pour déplacer tout le monde, `/result` après la game.' });
         }
 
         await interaction.editReply({ embeds: [embed] });

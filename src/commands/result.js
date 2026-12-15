@@ -7,14 +7,14 @@ const { getTeamMembers, TEAM_EMOJI } = require('../utils/teams');
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('result')
-        .setDescription('Enregistre le résultat d\'un 5v5 (équipes = rôles team 1 / team 2) et met à jour les elos.')
+        .setDescription('Enregistre le résultat d\'un 5v5 (équipes = rôles blue side / red side) et met à jour les elos.')
         .addStringOption(o => o
             .setName('vainqueur')
             .setDescription('L\'équipe gagnante')
             .setRequired(true)
             .addChoices(
-                { name: '🟦 Team 1 (bleu)', value: 'blue' },
-                { name: '🟥 Team 2 (rouge)', value: 'red' },
+                { name: '🟦 Blue side (bleu)', value: 'blue' },
+                { name: '🟥 Red side (rouge)', value: 'red' },
             )),
 
     async execute(interaction) {
@@ -31,7 +31,7 @@ module.exports = {
             .map(p => ({ discord_id: p.discord_id, elo: p.elo }));
 
         if (bluePlayers.length === 0 || redPlayers.length === 0) {
-            return interaction.editReply('❌ Il faut des joueurs **enregistrés** avec les rôles `team 1` et `team 2` (voir `/balance` ou `/draft`).');
+            return interaction.editReply('❌ Il faut des joueurs **enregistrés** avec les rôles `blue side` et `red side` (voir `/balance` ou `/draft`).');
         }
 
         const scoreBlue = winner === 'blue' ? 1 : 0;
@@ -60,7 +60,7 @@ module.exports = {
         });
 
         const embed = new EmbedBuilder()
-            .setTitle(`🏁 Résultat enregistré : victoire ${TEAM_EMOJI[winner]} ${winner === 'blue' ? 'Team 1' : 'Team 2'}`)
+            .setTitle(`🏁 Résultat enregistré : victoire ${TEAM_EMOJI[winner]} ${winner === 'blue' ? 'Blue side' : 'Red side'}`)
             .setDescription(lines.join('\n'))
             .addFields(
                 { name: 'Moy. elo 🟦', value: String(Math.round(avg(bluePlayers))), inline: true },

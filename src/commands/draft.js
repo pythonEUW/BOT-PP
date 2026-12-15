@@ -5,12 +5,26 @@ const { getOrCreateTeamRole, TEAM_EMOJI } = require('../utils/teams');
 
 /**
  * Refactor de l'ancien `!draft` de BOT-PP :
- * deux capitaines mentionnés, ordre de pick en serpent (1, 2, 2, 1, 1, 2, 2, 1...),
- * rôles "team 1" / "team 2" attribués au fil des picks.
+ * deux capitaines, ordre de pick en serpent (1-2-2-1-1-2-2-1... = 🟦🟥🟥🟦🟦🟥🟥🟦),
+ * rôles "blue side" / "red side" attribués au fil des picks.
  */
 
-// Ordre des picks pour 8 joueurs à répartir (2 capitaines déjà placés)
-const PICK_PATTERN = [1, 2, 2, 1, 1, 2, 2, 1];
+/**
+ * Séquence de picks en serpent standard (blocs 1-2-2-1 répétés).
+ * 1 = capitaine blue side, 2 = capitaine red side. Pour 8 joueurs à répartir
+ * (5v5, capitaines déjà placés) : [1,2,2,1,1,2,2,1] -> 4 picks chacun.
+ * Si la troncature avantagerait red side, on rend le dernier pick à blue side
+ * (avantage du first pick).
+ */
+function buildPickSequence(n) {
+    const block = [1, 2, 2, 1];
+    const seq = [];
+    for (let i = 0; i < n; i++) seq.push(block[i % block.length]);
+    const c1 = seq.filter(x => x === 1).length;
+    const c2 = seq.filter(x => x === 2).length;
+    if (c2 > c1 && seq[seq.length - 1] === 2) seq[seq.length - 1] = 1;
+    return seq;
+}
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -35,35 +49,34 @@ module.exports = {
             return interaction.reply({ content: '❌ Il faut au moins **2 joueurs** (hors capitaines) dans le vocal.', ephemeral: true });
         }
 
-        const roleTeam1 = await getOrCreateTeamRole(interaction.guild, 'blue');
-        const roleTeam2 = await getOrCreateTeamRole(interaction.guild, 'red');
+        const roleBlue = await getOrCreateTeamRole(interaction.guild, 'blue');   // "blue side"
+        const roleRed = await getOrCreateTeamRole(interaction.guild, 'red');      // "red side"
 
         // Capitaine qui commence au hasard
         const first = Math.random() < 0.5 ? captain1 : captain2;
         const second = first.id === captain1.id ? captain2 : captain1;
         const captains = { 1: first, 2: second };
 
-        // Séquence de picks
-        const sequence = [];
-        while (sequence.length < members.length) sequence.push(...PICK_PATTERN);
-        sequence.length = members.length;
+        // Séquence de picks en serpent : 1-2-2-1-1-2-2-1... pour 8 joueurs (5v5)
+        const sequence = buildPickSequence(members.length);
+        const orderStr = sequence.map(t => t === 1 ? '🟦' : '🟥').join(' ');
 
         let available = members.map(m => ({ label: m.displayName, value: m.id }));
-        const team1 = [captain1.displayName];
-        const team2 = [captain2.displayName];
+        const teamBlue = [{ id: captain1.id, label: captain1.displayName }];
+        const teamRed = [{ id: captain2.id, label: captain2.displayName }];
 
-        await captain1.roles.add(roleTeam1);
-        await captain2.roles.add(roleTeam2);
+        await captain1.roles.add(roleBlue).catch(() => {});
+        await captain2.roles.add(roleRed).catch(() => {});
 
         let pickIndex = 0;
 
         const buildEmbed = () => new EmbedBuilder()
             .setTitle('🏆 Draft League of Legends')
-            .setDescription(`Capitaines : **${captain1.displayName}** (${TEAM_EMOJI.blue} Team 1) vs **${captain2.displayName}** (${TEAM_EMOJI.red} Team 2)\nPremier pick : **${first.displayName}**`)
+            .setDescription(`Capitaines : **${captain1.displayName}** (${TEAM_EMOJI.blue} Blue side) vs **${captain2.displayName}** (${TEAM_EMOJI.red} Red side)\nPremier pick : **${first.displayName}**\nOrdre des picks : ${orderStr}`)
             .addFields(
-                { name: 'Tour de', value: pickIndex < sequence.length ? captains[sequence[pickIndex]].displayName : '—', inline: false },
-                { name: `${TEAM_EMOJI.blue} Team 1`, value: team1.join('\n'), inline: true },
-                { name: `${TEAM_EMOJI.red} Team 2`, value: team2.join('\n'), inline: true },
+                { name: 'Tour de', value: pickIndex < sequence.length ? `${captains[sequence[pickIndex]].displayName} (${sequence[pickIndex] === 1 ? '🟦' : '🟥'})` : '—', inline: false },
+                { name: `${TEAM_EMOJI.blue} Blue side`, value: teamBlue.map(p => p.label).join('\n'), inline: true },
+                { name: `${TEAM_EMOJI.red} Red side`, value: teamRed.map(p => p.label).join('\n'), inline: true },
             )
             .setColor('#0099ff');
 
@@ -87,27 +100,42 @@ module.exports = {
             }
 
             const selected = available.find(pl => pl.value === i.values[0]);
-            const member = interaction.guild.members.cache.get(selected.value);
+            // Membre pas forcément en cache -> fetch (peut échouer s'il a quitté le serveur)
+            const member = interaction.guild.members.cache.get(selected.value)
+                || await interaction.guild.members.fetch(selected.value).catch(() => null);
             available = available.filter(pl => pl.value !== selected.value);
 
             if (sequence[pickIndex] === 1) {
-                team1.push(selected.label);
-                await member.roles.add(roleTeam1).catch(() => {});
+                teamBlue.push({ id: selected.value, label: selected.label });
+                await member?.roles.add(roleBlue).catch(() => {});
             } else {
-                team2.push(selected.label);
-                await member.roles.add(roleTeam2).catch(() => {});
+                teamRed.push({ id: selected.value, label: selected.label });
+                await member?.roles.add(roleRed).catch(() => {});
             }
             pickIndex++;
 
             if (available.length === 0) {
                 collector.stop('done');
+                // Vérification finale : chaque joueur des deux côtés a bien son rôle
+                let rolesFixed = 0;
+                for (const p of teamBlue) {
+                    const m = interaction.guild.members.cache.get(p.id)
+                        || await interaction.guild.members.fetch(p.id).catch(() => null);
+                    if (m && !m.roles.cache.has(roleBlue.id)) { await m.roles.add(roleBlue).catch(() => {}); rolesFixed++; }
+                }
+                for (const p of teamRed) {
+                    const m = interaction.guild.members.cache.get(p.id)
+                        || await interaction.guild.members.fetch(p.id).catch(() => null);
+                    if (m && !m.roles.cache.has(roleRed.id)) { await m.roles.add(roleRed).catch(() => {}); rolesFixed++; }
+                }
                 const finalEmbed = new EmbedBuilder()
                     .setTitle('🏆 Draft terminé !')
                     .addFields(
-                        { name: `${TEAM_EMOJI.blue} Team 1`, value: team1.join('\n'), inline: true },
-                        { name: `${TEAM_EMOJI.red} Team 2`, value: team2.join('\n'), inline: true },
+                        { name: `${TEAM_EMOJI.blue} Blue side (rôle \`blue side\`)`, value: teamBlue.map(p => p.label).join('\n'), inline: true },
+                        { name: `${TEAM_EMOJI.red} Red side (rôle \`red side\`)`, value: teamRed.map(p => p.label).join('\n'), inline: true },
+                        { name: '🏷️ Rôles', value: `Rôles \`blue side\` / \`red side\` attribués à ${teamBlue.length + teamRed.length} joueur(s)${rolesFixed ? ` (${rolesFixed} réattribué(s) en sécurité)` : ''}.`, inline: false },
                     )
-                    .setDescription('Utilise `/moveteam` pour déplacer les équipes, puis `/result` après la game.')
+                    .setDescription('Utilise `/moveteam` pour déplacer les équipes vers les salons vocaux, puis `/result` après la game.')
                     .setColor('#00ff00');
                 return i.update({ embeds: [finalEmbed], components: [] });
             }
@@ -126,3 +154,6 @@ module.exports = {
         });
     },
 };
+
+// exporté pour les tests
+module.exports.buildPickSequence = buildPickSequence;
