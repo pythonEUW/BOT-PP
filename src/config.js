@@ -25,6 +25,9 @@ module.exports = {
     // Surveillance auto des games (fin de custom -> résumé + elo) via la Live Client API
     LIVE_WATCH_ENABLED: (process.env.LIVE_WATCH_ENABLED ?? 'true') !== 'false',
     LIVE_POLL_INTERVAL_MS: parseInt(process.env.LIVE_POLL_INTERVAL_MS || '3000', 10),
+    // Une game live dont le temps de jeu réel est < cette durée (s) est ignorée
+    // (remake, outil d'entraînement, partie custom quittée tôt...)
+    LIVE_MIN_GAME_SECONDS: parseInt(process.env.LIVE_MIN_GAME_SECONDS || '300', 10),
     // Salon où poster le résumé de fin de game (optionnel)
     LIVE_RESULT_CHANNEL_ID: process.env.LIVE_RESULT_CHANNEL_ID || null,
 
@@ -33,6 +36,7 @@ module.exports = {
     ELO_K: parseInt(process.env.ELO_K || '32', 10),
 
     // Rôles & salons vocaux utilisés par le draft / moveteam (refactor de l'ancien BOT-PP)
-    TEAM_ROLES: { blue: 'team 1', red: 'team 2' },
-    TEAM_VOICE_CHANNELS: { blue: 'TEAM 1', red: 'TEAM 2' },
+    // blue = côté bleu (ORDER), red = côté rouge (CHAOS)
+    TEAM_ROLES: { blue: 'blue side', red: 'red side' },
+    TEAM_VOICE_CHANNELS: { blue: 'BLUE SIDE', red: 'RED SIDE' },
 };

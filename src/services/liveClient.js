@@ -50,6 +50,8 @@ module.exports = {
     playerItems:         (summonerName) => get(`/liveclientdata/playeritems/${encodeURIComponent(summonerName)}`),
     playerScores:        (summonerName) => get(`/liveclientdata/playerscores/${encodeURIComponent(summonerName)}`),
     playerMainRunes:     (summonerName) => get(`/liveclientdata/playermainrunes/${encodeURIComponent(summonerName)}`),
+    // ⚠️ /liveclientdata/teamscores n'existe pas dans l'API officielle (404) :
+    // le score par équipe se calcule depuis allgamedata.allPlayers[].scores.kills par team.
     teamScores:         () => get('/liveclientdata/teamscores'),
 
     // Instance axios exposée pour des endpoints supplémentaires si besoin

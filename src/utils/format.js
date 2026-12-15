@@ -22,8 +22,11 @@ function formatDelta(delta) {
 }
 
 function formatKda(kills, deaths, assists) {
-    const kda = deaths === 0 ? (kills + assists) : (kills + assists) / deaths;
-    return `${kills}/${deaths}/${assists} (${kda.toFixed(2)})`;
+    const k = Number.isFinite(kills) ? kills : 0;
+    const d = Number.isFinite(deaths) ? deaths : 0;
+    const a = Number.isFinite(assists) ? assists : 0;
+    const kda = d === 0 ? (k + a) : (k + a) / d;
+    return `${k}/${d}/${a} (${kda.toFixed(2)})`;
 }
 
 function formatWinrate(wins, losses) {

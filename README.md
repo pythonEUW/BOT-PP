@@ -8,7 +8,7 @@ Il se branche sur la **Live Client Data API** de Riot (`https://127.0.0.1:2999`,
 
 | Zone | Commandes |
 |---|---|
-| Base (refactor BOT-PP) | `/ping`, `/draft` (2 capitaines, picks en serpent, rôles `team 1`/`team 2`), `/moveteam` (déplace vers les salons `TEAM 1`/`TEAM 2`), `/reset` (retire les rôles, admin) |
+| Base (refactor BOT-PP) | `/ping`, `/draft` (2 capitaines, picks en serpent 1-2-2-1-1-2-2-1, rôles `blue side`/`red side` attribués au fil des picks), `/moveteam` (déplace vers les salons `BLUE SIDE`/`RED SIDE`), `/reset` (retire les rôles, admin) |
 | Compte joueur | `/register <game_name> <tag_line>` (lien Discord ↔ Riot ID, seed de l'elo depuis le rang classé), `/settings lane` (lane principale/secondaire), `/settings show`, `/profile` |
 | Elo / classement | `/leaderboard`, `/result <vainqueur>` (mise à jour manuelle via les rôles d'équipe), `/stats` (bilan 5v5, série, **winrate par mate**, dernières games LoL via match-v5) |
 | Fin de game auto | Quand une game se termine sur la machine du bot (event `GameEnd` de la Live Client API) : **résumé posté dans un salon Discord** (`LIVE_RESULT_CHANNEL_ID`), **elo interne attribué** aux gagnants/perdants, match + stats enregistrés. `/live watch on\|off\|status` pour piloter la surveillance |
@@ -39,6 +39,7 @@ npm start              # lance le bot
 | `ELO_START`, `ELO_K` | Elo de départ et coefficient K (défaut 1000 / 32) |
 | `LIVE_WATCH_ENABLED` | Surveillance auto des games via `127.0.0.1:2999` (défaut `true`) |
 | `LIVE_POLL_INTERVAL_MS` | Intervalle de poll de la Live Client API (défaut `3000`) |
+| `LIVE_MIN_GAME_SECONDS` | Temps de jeu réel minimum (s) pour qu'une game soit enregistrée — remake, outil d'entraînement (`PRACTICETOOL`) et parties quittées tôt sont ignorées (défaut `300`) |
 | `LIVE_RESULT_CHANNEL_ID` | Salon Discord où poster le résumé de fin de game (optionnel) |
 
 ## Live Client Data API (Riot)
@@ -49,7 +50,9 @@ Pendant une game, le client LoL sert en local :
 - **Auth** : aucune, mais **certificat SSL auto-signé** → le bot désactive la vérification (`rejectUnauthorized: false`, voir `src/services/liveClient.js`)
 - **Format** : GET simples, JSON, préfixe `/liveclientdata/`
 
-Endpoints utilisés : `/activeplayer`, `/activeplayerabilities`, `/allgamedata`, `/eventdata`, `/gamestats`, `/playerlist`, `/playeritems/:name`, `/playerscores/:name`, `/playermainrunes/:name`, `/teamscores`.
+Endpoints utilisés : `/activeplayer`, `/activeplayerabilities`, `/allgamedata`, `/eventdata`, `/gamestats`, `/playerlist`, `/playeritems/:name`, `/playerscores/:name`, `/playermainrunes/:name`.
+
+> ℹ️ Notes sur les schémas : `/activeplayer` ne contient **pas** `championName` ni le KDA (champion/niveau/scores du joueur local → `allgamedata.activePlayer`, KDA/CS → `playerscores/{summonerName}`) ; les niveaux de sorts sont `activeplayerabilities.Q.abilityLevel` etc. ; il n'existe pas d'endpoint fiable de score d'équipe, le score est calculé en sommant les `scores.kills` de `allgamedata.allPlayers` par équipe. À la fin d'une game, seules les vraies games sont enregistrées : mode `PRACTICETOOL`/tutoriel exclu, équipe vide exclue, et temps de jeu réel < `LIVE_MIN_GAME_SECONDS` (défaut 300 s) exclu (remake, partie quittée tôt…).
 
 > ⚠️ Le bot doit tourner **sur la machine du joueur** dont on veut lire la game (`/live` interroge `127.0.0.1`). À ne pas confondre avec la **LCU API** (client avant-partie, port aléatoire + token).
 

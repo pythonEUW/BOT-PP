@@ -16,7 +16,11 @@ const { players, matches, gameEvents, liveGames } = require('../db/database');
  * (Result du point de vue du joueur local), fallback sur les scores d'équipe.
  */
 
-const MIN_GAME_MS = 60_000;      // ignore les games < 60 s (remake, test)
+// Ignore les games dont le TEMPS DE JEU RÉEL (gameTime de l'API) est < ce seuil :
+// remake (max ~3:30), outil d'entraînement, partie custom lancée puis quittée tôt ("review").
+const MIN_GAME_S = config.LIVE_MIN_GAME_SECONDS || 300;
+// Modes de jeu jamais comptabilisés comme une vraie game 5v5
+const IGNORED_GAME_MODES = new Set(['PRACTICETOOL', 'TUTORIAL']);
 const COOLDOWN_AFTER_END_MS = 30_000; // évite de redétecter pendant l'écran de fin
 
 class GameMonitor extends EventEmitter {
@@ -86,11 +90,11 @@ class GameMonitor extends EventEmitter {
         this.game = {
             startedAt: Date.now(),
             startGameTime: stats?.gameTime || 0,
+            gameMode: stats?.gameMode || allData?.gameData?.gameMode || null,
             activePuuid: active?.puuid || null,
             activeName: active?.summonerName || null,
             activeTeam: allData?.activePlayer?.team || null, // 'ORDER' (bleu) | 'CHAOS' (rouge)
             lastAll: allData,
-            lastScores: null,
             lastEventId: 0,
             endResult: null,
             finalized: false,
@@ -119,12 +123,8 @@ class GameMonitor extends EventEmitter {
         } catch { /* API momentanément indisponible */ }
         // 2. snapshot stats courante
         try {
-            const [allData, scores] = await Promise.all([
-                this.live.allGameData().catch(() => null),
-                this.live.teamScores().catch(() => null),
-            ]);
+            const allData = await this.live.allGameData().catch(() => null);
             if (allData) g.lastAll = allData;
-            if (scores) g.lastScores = scores;
         } catch { /* idem */ }
     }
 
@@ -135,14 +135,32 @@ class GameMonitor extends EventEmitter {
         this.state = 'idle';
         this.cooldownUntil = Date.now() + COOLDOWN_AFTER_END_MS;
 
-        const lastAll = g.lastAll;
-        const gameTime = lastAll?.gameData?.gameTime ?? g.startGameTime ?? 0;
+        // Dernier snapshot frais pour avoir les stats finales et le gameTime final
+        const fresh = await this.live.allGameData().catch(() => null);
+        const lastAll = fresh || g.lastAll;
+
+        const gameData = lastAll?.gameData || {};
+        const gameMode = gameData.gameMode || g.gameMode || null;
         const durationMs = Date.now() - g.startedAt;
-        if (durationMs < MIN_GAME_MS) {
-            console.log('⏭️ Game trop courte (< 60 s), ignorée.');
+        // Temps de jeu RÉEL de la game (s), pas le temps écoulé depuis la détection du bot
+        const gameSeconds = (typeof gameData.gameTime === 'number' && gameData.gameTime > 0)
+            ? gameData.gameTime
+            : durationMs / 1000;
+
+        const skip = (why) => {
+            console.log(`⏭️ Game ignorée (${why}) — mode=${gameMode || '?'}, durée=${Math.round(gameSeconds)}s, raison=${reason}.`);
             this.game = null;
-            return;
-        }
+        };
+
+        // 1. Outil d'entraînement / tutoriel : jamais une vraie game
+        if (gameMode && IGNORED_GAME_MODES.has(gameMode)) return skip(`mode ${gameMode}`);
+        // 2. Une des deux équipes est vide (practice tool, test...) -> pas une 5v5
+        const allPlayersRaw = lastAll?.allPlayers || [];
+        const hasBlue = allPlayersRaw.some(p => p.team === 'ORDER');
+        const hasRed = allPlayersRaw.some(p => p.team === 'CHAOS');
+        if (allPlayersRaw.length > 0 && (!hasBlue || !hasRed)) return skip('équipe vide');
+        // 3. Game trop courte (remake, lancée puis quittée tôt = "review")
+        if (gameSeconds < MIN_GAME_S) return skip(`trop courte (< ${MIN_GAME_S} s)`);
 
         // --- vainqueur ---
         let winner = null; // 'blue' | 'red'
@@ -150,8 +168,13 @@ class GameMonitor extends EventEmitter {
         if (g.endResult && activeTeam) {
             const activeWon = g.endResult === 'Win';
             winner = (activeTeam === 'ORDER') === activeWon ? 'blue' : 'red';
-        } else if (g.lastScores) {
-            winner = (g.lastScores.blueScore ?? 0) >= (g.lastScores.redScore ?? 0) ? 'blue' : 'red';
+        } else {
+            // fallback : somme des kills par équipe depuis allPlayers
+            const killsOf = (team) => allPlayersRaw
+                .filter(p => p.team === team)
+                .reduce((s, p) => s + (p.scores?.kills ?? 0), 0);
+            const kb = killsOf('ORDER'), kr = killsOf('CHAOS');
+            if (kb !== kr) winner = kb > kr ? 'blue' : 'red';
         }
 
         // --- joueurs de la game ---
@@ -200,7 +223,7 @@ class GameMonitor extends EventEmitter {
         // --- persistance du résumé ---
         const row = liveGames.add({
             started_at: new Date(g.startedAt).toISOString(),
-            duration_s: Math.round(gameTime || durationMs / 1000),
+            duration_s: Math.round(gameSeconds),
             winner,
             reason,
             active_player: g.activeName,
@@ -213,7 +236,7 @@ class GameMonitor extends EventEmitter {
         this.emit('gameEnd', {
             row, winner, reason,
             blue, red, updates,
-            durationS: Math.round(gameTime || durationMs / 1000),
+            durationS: Math.round(gameSeconds),
             activePlayer: g.activeName,
             matchRow,
         });

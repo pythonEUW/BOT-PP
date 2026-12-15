@@ -15,6 +15,52 @@ async function noGame(interaction) {
     });
 }
 
+/**
+ * Snapshot normalisé de la game en cours, en croisant les bons endpoints :
+ * - /liveclientdata/activeplayer          -> summonerName, level, currentGold (PAS de championName ni de KDA)
+ * - /liveclientdata/allgamedata           -> activePlayer (championName, level, team, scores), allPlayers, gameData
+ * - /liveclientdata/playerscores/{name}   -> kills, deaths, assists, creepScore, wardScore
+ * - /liveclientdata/activeplayerabilities -> { Q: {abilityLevel}, W: ..., E: ..., R: ... }
+ * - score par équipe : somme des kills de allPlayers par team (pas d'endpoint teamscores fiable)
+ */
+async function liveSnapshot() {
+    const [active, all, abilities] = await Promise.all([
+        live.activePlayer().catch(() => null),
+        live.allGameData().catch(() => null),
+        live.activePlayerAbilities().catch(() => null),
+    ]);
+    const me = all?.activePlayer || {};
+    const name = active?.summonerName || me.riotId || me.summonerName || null;
+    const scores = name ? await live.playerScores(name).catch(() => null) : null;
+
+    const allPlayers = all?.allPlayers || [];
+    const teamKills = (team) => allPlayers
+        .filter(p => p.team === team)
+        .reduce((s, p) => s + (p.scores?.kills ?? 0), 0);
+
+    return {
+        active,
+        all,
+        gameData: all?.gameData || {},
+        allPlayers,
+        blueScore: teamKills('ORDER'),
+        redScore: teamKills('CHAOS'),
+        me: {
+            summonerName: name,
+            riotId: me.riotId || null,
+            championName: me.championName || '—',
+            level: me.level ?? active?.level ?? 0,
+            team: me.team || null,
+            kills: scores?.kills ?? me.scores?.kills ?? 0,
+            deaths: scores?.deaths ?? me.scores?.deaths ?? 0,
+            assists: scores?.assists ?? me.scores?.assists ?? 0,
+            cs: scores?.creepScore ?? me.scores?.creepScore ?? 0,
+            gold: Math.round(active?.currentGold ?? me.currentGold ?? 0),
+            spells: ['Q', 'W', 'E', 'R'].map(l => `${l}: niv. ${abilities?.[l]?.abilityLevel ?? 0}`),
+        },
+    };
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('live')
@@ -54,19 +100,22 @@ module.exports = {
 
         try {
             if (sub === 'status') {
-                const [stats, scores, active] = await Promise.all([
-                    live.gameStats(), live.teamScores(), live.activePlayer().catch(() => null),
+                const [stats, snap] = await Promise.all([
+                    live.gameStats().catch(() => ({})),
+                    liveSnapshot(),
                 ]);
-                const min = Math.floor((stats.gameTime || 0) / 60);
-                const sec = Math.floor((stats.gameTime || 0) % 60);
+                const gameTime = stats.gameTime ?? snap.gameData.gameTime ?? 0;
+                const min = Math.floor(gameTime / 60);
+                const sec = Math.floor(gameTime % 60);
+                const me = snap.me;
                 const embed = new EmbedBuilder()
                     .setTitle('🎮 Game en cours')
                     .addFields(
                         { name: '⏱️ Timer', value: `${min}:${String(sec).padStart(2, '0')}`, inline: true },
-                        { name: '🗺️ Mode', value: stats.gameMode || '—', inline: true },
-                        { name: '🆚 Score', value: `🔵 ${scores?.blueScore ?? '?'} — ${scores?.redScore ?? '?'} 🔴`, inline: true },
-                        { name: '👤 Joueur local', value: active
-                            ? `${active.summonerName} — ${active.championName} niv. ${active.level} — ${formatKda(active.championsKilled, active.deaths, active.assists)}`
+                        { name: '🗺️ Mode', value: stats.gameMode || snap.gameData.gameMode || '—', inline: true },
+                        { name: '🆚 Score', value: `🔵 ${snap.blueScore} — ${snap.redScore} 🔴`, inline: true },
+                        { name: '👤 Joueur local', value: me.summonerName
+                            ? `${me.summonerName} — ${me.championName} niv. ${me.level} — ${formatKda(me.kills, me.deaths, me.assists)}`
                             : '—', inline: false },
                     )
                     .setColor('#2ecc71');
@@ -74,10 +123,14 @@ module.exports = {
             }
 
             if (sub === 'players') {
-                const list = await live.playerList();
+                const snap = await liveSnapshot();
+                const byName = new Map(snap.allPlayers.map(p => [p.summonerName, p]));
+                const list = await live.playerList().catch(() => snap.allPlayers);
                 const lines = list.map(p => {
-                    const team = p.team === 'ORDER' ? '🔵' : '🔴';
-                    return `${team} **${p.summonerName}** — ${p.championName} niv. ${p.level} — ${formatKda(p.scores?.kills ?? 0, p.scores?.deaths ?? 0, p.scores?.assists ?? 0)} — or ${p.scores?.gold ?? 0}`;
+                    const full = byName.get(p.summonerName) || p;
+                    const team = full.team === 'ORDER' ? '🔵' : '🔴';
+                    const gold = Math.round(full.scores?.gold ?? 0);
+                    return `${team} **${p.riotId || p.summonerName}** — ${full.championName || '?'} niv. ${full.level ?? '?'} — ${formatKda(full.scores?.kills, full.scores?.deaths, full.scores?.assists)} — or ${gold}`;
                 });
                 const embed = new EmbedBuilder()
                     .setTitle('👥 Joueurs de la game')
@@ -89,7 +142,10 @@ module.exports = {
             if (sub === 'events') {
                 const data = await live.eventData();
                 const events = (data.Events || []).slice(-15).reverse();
-                const lines = events.map(e => `\`[${Math.floor((e.gameTime || 0) / 60)}:${String(Math.floor((e.gameTime || 0) % 60)).padStart(2, '0')}]\` ${e.type}${e.killerName ? ` — ${e.killerName}` : ''}${e.victimName ? ` a tué ${e.victimName}` : ''}${e.monsterType ? ` (${e.monsterType})` : ''}`);
+                const lines = events.map(e => {
+                    const t = e.EventTime ?? 0;
+                    return `\`[${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}]\` ${e.EventName || 'Event'}${e.KillerName ? ` — ${e.KillerName}` : ''}${e.VictimName ? ` a tué ${e.VictimName}` : ''}${e.MonsterType ? ` (${e.MonsterType})` : ''}`;
+                });
                 const embed = new EmbedBuilder()
                     .setTitle('📜 Derniers événements')
                     .setDescription(truncate(lines.join('\n') || 'Aucun événement.', 4000))
@@ -98,20 +154,16 @@ module.exports = {
             }
 
             if (sub === 'me') {
-                const [active, abilities] = await Promise.all([
-                    live.activePlayer(),
-                    live.activePlayerAbilities().catch(() => null),
-                ]);
-                const spells = abilities
-                    ? ['Q', 'W', 'E', 'R'].map((l, i) => `${l}: niv. ${abilities.abilityLevel?.[i] ?? '?'}`).join(' — ')
-                    : '—';
+                const snap = await liveSnapshot();
+                const me = snap.me;
                 const embed = new EmbedBuilder()
-                    .setTitle(`👤 ${active.summonerName}`)
+                    .setTitle(`👤 ${me.summonerName || '—'}`)
                     .addFields(
-                        { name: 'Champion', value: `${active.championName} niv. ${active.level}`, inline: true },
-                        { name: 'KDA', value: formatKda(active.championsKilled, active.deaths, active.assists), inline: true },
-                        { name: 'Or', value: String(active.currentGold ?? 0), inline: true },
-                        { name: 'Sorts', value: spells, inline: false },
+                        { name: 'Champion', value: `${me.championName} niv. ${me.level}`, inline: true },
+                        { name: 'KDA', value: formatKda(me.kills, me.deaths, me.assists), inline: true },
+                        { name: 'Or', value: String(me.gold), inline: true },
+                        { name: 'CS', value: String(me.cs), inline: true },
+                        { name: 'Sorts', value: me.spells.join(' — '), inline: false },
                     )
                     .setColor('#9b59b6');
                 return interaction.editReply({ embeds: [embed] });
