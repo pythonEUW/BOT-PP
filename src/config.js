@@ -1,0 +1,32 @@
+require('dotenv').config();
+const path = require('path');
+
+/**
+ * Configuration centrale, chargée depuis les variables d'environnement (.env).
+ */
+module.exports = {
+    DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN,
+    CLIENT_ID: process.env.CLIENT_ID,
+    GUILD_ID: process.env.GUILD_ID,
+    RIOT_API_KEY: process.env.RIOT_API_KEY,
+
+    // Routing Riot : platform (euw1...) pour summoner/league, cluster (europe...) pour account/match
+    RIOT_REGION: (process.env.RIOT_REGION || 'euw1').toLowerCase(),
+    RIOT_REGION_CLUSTER: (process.env.RIOT_REGION_CLUSTER || 'europe').toLowerCase(),
+
+    DB_PATH: process.env.DB_PATH
+        ? path.resolve(process.env.DB_PATH)
+        : path.join(__dirname, '..', '..', 'data', 'bot-pp.db'),
+
+    // Live Client Data API : servie uniquement sur la machine où la game tourne,
+    // avec un certificat SSL auto-signé (voir src/services/liveClient.js).
+    LIVE_CLIENT_BASE_URL: process.env.LIVE_CLIENT_BASE_URL || 'https://127.0.0.1:2999',
+
+    // Elo interne (classement du serveur)
+    ELO_START: parseInt(process.env.ELO_START || '1000', 10),
+    ELO_K: parseInt(process.env.ELO_K || '32', 10),
+
+    // Rôles & salons vocaux utilisés par le draft / moveteam (refactor de l'ancien BOT-PP)
+    TEAM_ROLES: { blue: 'team 1', red: 'team 2' },
+    TEAM_VOICE_CHANNELS: { blue: 'TEAM 1', red: 'TEAM 2' },
+};

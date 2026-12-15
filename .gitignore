@@ -1,12 +1,14 @@
 # Node.js
 /node_modules/
 
-# .env
+# Environnement (secrets)
 /.env
 
-# log
+# Logs
 *.log
 
-/config.json
+# Base de données SQLite (données locales)
+/data/
 
+# Fichiers temporaires
 /tmp/
