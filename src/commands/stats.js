@@ -1,7 +1,8 @@
 const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
 const { players, matches } = require('../db/database');
 const riotApi = require('../services/riotApi');
-const { formatRank, formatKda, formatWinrate, formatDelta } = require('../utils/format');
+const { topMates } = require('../services/synergy');
+const { formatRank, formatKda, formatWinrate } = require('../utils/format');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -55,6 +56,12 @@ module.exports = {
             }
         }
 
+        // Winrate par mate (même équipe en 5v5 interne)
+        const mates = topMates(target.id, 5);
+        const matesLine = mates.length
+            ? mates.map(m => `<@${m.discord_id}> — ${m.games} game(s), ${m.winrate == null ? '—' : `${(m.winrate * 100).toFixed(0)} %`}`).join('\n')
+            : 'Aucun match en équipe enregistré.';
+
         const embed = new EmbedBuilder()
             .setTitle(`📊 Stats de ${target.displayName}`)
             .setThumbnail(target.displayAvatarURL({ size: 128 }))
@@ -63,6 +70,7 @@ module.exports = {
                 { name: '🏆 Bilan 5v5', value: `${p.wins}W / ${p.losses}L — ${formatWinrate(p.wins, p.losses)}`, inline: true },
                 { name: '🔥 Série en cours', value: streak === 0 ? '—' : `${Math.abs(streak)} ${streak > 0 ? 'victoire(s)' : 'défaite(s)'}`, inline: true },
                 { name: '🏅 Dernier rang connu', value: formatRank(p.rank_tier, p.rank_division, p.rank_lp), inline: true },
+                { name: '🤝 Winrate par mate (top 5)', value: matesLine },
                 { name: '🎮 Derniers matchs 5v5 (bot)', value: recentLines },
                 { name: '🎮 Dernières games LoL (Riot)', value: lolLines },
             )

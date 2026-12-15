@@ -2,6 +2,8 @@ const { Client, Collection, GatewayIntentBits, Events } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 const config = require('./config');
+const monitor = require('./services/gameMonitor');
+const { buildGameEndEmbed } = require('./utils/embeds');
 
 require('./db/database'); // initialise la BDD au démarrage
 
@@ -36,6 +38,22 @@ for (const file of commandFiles) {
 client.once(Events.ClientReady, () => {
     console.log(`✅ Bot connecté en tant que ${client.user.tag}`);
     console.log(`📦 ${client.commands.size} commandes chargées : ${[...client.commands.keys()].join(', ')}`);
+
+    // Surveillance auto des games (fin de custom -> résumé + elo + stats)
+    monitor.start();
+});
+
+// À chaque fin de game détectée localement, poste le résumé dans le salon configuré
+monitor.on('gameEnd', async (payload) => {
+    if (!config.LIVE_RESULT_CHANNEL_ID) return;
+    try {
+        const channel = await client.channels.fetch(config.LIVE_RESULT_CHANNEL_ID);
+        if (channel?.isTextBased?.()) {
+            await channel.send({ embeds: [buildGameEndEmbed(payload, client.guilds.cache.get(config.GUILD_ID))] });
+        }
+    } catch (err) {
+        console.error('❌ Envoi du résumé de game :', err.message);
+    }
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {

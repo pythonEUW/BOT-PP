@@ -23,12 +23,33 @@ module.exports = {
         .addSubcommand(s => s.setName('players').setDescription('Liste des 10 joueurs de la game (champion, niveau, KDA).'))
         .addSubcommand(s => s.setName('events').setDescription('Derniers événements de la game (kills, objectifs...).'))
         .addSubcommand(s => s.setName('me').setDescription('Infos du joueur local (activeplayer + compétences).'))
-        .addSubcommand(s => s.setName('all').setDescription('Toutes les données de la game (/allgamedata, résumé).')),
+        .addSubcommand(s => s.setName('all').setDescription('Toutes les données de la game (/allgamedata, résumé).'))
+        .addSubcommand(s => s
+            .setName('watch')
+            .setDescription('Active/désactive la surveillance auto des games (fin de custom -> résumé + elo).')
+            .addStringOption(o => o
+                .setName('action')
+                .setDescription('Que faire ?')
+                .setRequired(true)
+                .addChoices(
+                    { name: 'on', value: 'on' },
+                    { name: 'off', value: 'off' },
+                    { name: 'status', value: 'status' },
+                ))),
 
     async execute(interaction) {
-        await interaction.deferReply();
         const sub = interaction.options.getSubcommand();
 
+        if (sub === 'watch') {
+            const monitor = require('../services/gameMonitor');
+            const action = interaction.options.getString('action');
+            if (action === 'on') { monitor.setEnabled(true); return interaction.reply('👁️ Surveillance des games **activée** : à chaque fin de partie, résumé + elo + stats seront enregistrés.'); }
+            if (action === 'off') { monitor.setEnabled(false); return interaction.reply('⏸️ Surveillance des games **désactivée**.'); }
+            const st = monitor.status();
+            return interaction.reply(`📊 Status : enabled=${st.enabled}, running=${st.running}, state=${st.state}${st.game ? ` (game en cours depuis ${new Date(st.game.startedAt).toLocaleTimeString()}, joueur local: ${st.game.activePlayer})` : ''}`);
+        }
+
+        await interaction.deferReply();
         if (!(await live.isGameRunning())) return noGame(interaction);
 
         try {

@@ -50,6 +50,20 @@ CREATE TABLE IF NOT EXISTS game_events (
     event_json  TEXT NOT NULL                     -- event brut de la Live Client Data API
 );
 
+-- Games custom détectées automatiquement via la Live Client Data API
+CREATE TABLE IF NOT EXISTS live_games (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at   TEXT,
+    ended_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    duration_s   INTEGER,                          -- durée de la game (s)
+    winner       TEXT,                             -- 'blue' | 'red' | NULL
+    reason       TEXT,                             -- 'game_end_event' | 'api_down'
+    active_player TEXT,                            -- joueur local (machine du bot)
+    blue         TEXT NOT NULL,                    -- JSON: [{summonerName, championName, kda, cs, gold, discord_id, elo}]
+    red          TEXT NOT NULL,                    -- JSON idem
+    elo_updates  TEXT                               -- JSON: [{discord_id, eloBefore, eloAfter, delta}]
+);
+
 CREATE INDEX IF NOT EXISTS idx_matches_played_at ON matches(played_at);
 CREATE INDEX IF NOT EXISTS idx_events_recorded_at ON game_events(recorded_at);
 `);
@@ -117,6 +131,15 @@ const stmts = {
     `),
     listGameEvents: db.prepare(`SELECT * FROM game_events ORDER BY id DESC LIMIT ?`),
     clearGameEvents: db.prepare(`DELETE FROM game_events`),
+
+    /* ------------------------------ live_games ------------------------------ */
+
+    addLiveGame: db.prepare(`
+        INSERT INTO live_games (started_at, ended_at, duration_s, winner, reason, active_player, blue, red, elo_updates)
+        VALUES (@started_at, datetime('now'), @duration_s, @winner, @reason, @active_player, @blue, @red, @elo_updates)
+    `),
+    getLiveGame: db.prepare(`SELECT * FROM live_games WHERE id = ?`),
+    listLiveGames: db.prepare(`SELECT * FROM live_games ORDER BY ended_at DESC LIMIT ?`),
 };
 
 const players = {
@@ -171,4 +194,22 @@ const gameEvents = {
     clear() { return stmts.clearGameEvents.run(); },
 };
 
-module.exports = { db, players, matches, gameEvents };
+const liveGames = {
+    add({ started_at, duration_s, winner, reason, active_player, blue, red, elo_updates }) {
+        const info = stmts.addLiveGame.run({
+            started_at,
+            duration_s,
+            winner,
+            reason,
+            active_player,
+            blue: JSON.stringify(blue),
+            red: JSON.stringify(red),
+            elo_updates: JSON.stringify(elo_updates || []),
+        });
+        return stmts.getLiveGame.get(info.lastInsertRowid);
+    },
+    get(id) { return stmts.getLiveGame.get(id); },
+    list(limit = 20) { return stmts.listLiveGames.all(limit); },
+};
+
+module.exports = { db, players, matches, gameEvents, liveGames };
