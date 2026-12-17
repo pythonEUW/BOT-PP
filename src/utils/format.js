@@ -11,6 +11,13 @@ function formatRank(tier, rank, lp) {
     return `${name} ${rank}${lp != null ? ` ${lp} LP` : ''}`;
 }
 
+/** Libellé de file classée */
+function formatQueue(queueType) {
+    if (queueType === 'RANKED_SOLO_5x5') return 'solo';
+    if (queueType === 'RANKED_FLEX_SR') return 'flex';
+    return queueType || '—';
+}
+
 /** Elo interne -> libellé avec signe pour les deltas. */
 function formatElo(elo) {
     return `${Math.round(elo)} elo`;
@@ -41,4 +48,4 @@ function truncate(str, max = 1000) {
     return str.length > max ? str.slice(0, max - 1) + '…' : str;
 }
 
-module.exports = { formatRank, formatElo, formatDelta, formatKda, formatWinrate, truncate };
+module.exports = { formatRank, formatQueue, formatElo, formatDelta, formatKda, formatWinrate, truncate };

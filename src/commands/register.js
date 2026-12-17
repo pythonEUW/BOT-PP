@@ -27,14 +27,14 @@ module.exports = {
         try {
             profile = await riotApi.getRiotProfile(gameName, tagLine);
         } catch (err) {
-            return interaction.editReply(`❌ ${err.message} Vérifie ton Riot ID (ex: \`/register Faker KR1\`).`);
+            return interaction.editReply(`❌ ${err.message} Vérifie ton Riot ID (ex: \`/register Faker KR1\`) et ta région (le shard actif est auto-détecté via active-shards).`);
         }
 
-        const { account, summoner, soloQueue } = profile;
+        const { account, summoner, soloQueue, flexQueue, bestQueue } = profile;
         const discordId = interaction.user.id;
 
         const existing = players.get(discordId);
-        const startElo = (!existing && seed) ? elo.seedEloFromRank(soloQueue) : (existing?.elo ?? config.ELO_START);
+        const startElo = (!existing && seed) ? elo.seedEloFromRank(bestQueue) : (existing?.elo ?? config.ELO_START);
 
         players.upsert({
             discord_id: discordId,
@@ -45,7 +45,7 @@ module.exports = {
             summoner_level: summoner.summonerLevel,
             elo: startElo,
         });
-        if (soloQueue) players.setRank(discordId, soloQueue);
+        players.setRank(discordId, bestQueue);
 
         const embed = new EmbedBuilder()
             .setTitle('✅ Compte enregistré')
@@ -53,8 +53,9 @@ module.exports = {
             .addFields(
                 { name: '🎮 Riot ID', value: `${account.gameName}#${account.tagLine}`, inline: true },
                 { name: '📊 Niveau', value: String(summoner.summonerLevel), inline: true },
-                { name: '🏅 Rang classé (solo)', value: formatRank(soloQueue?.tier, soloQueue?.rank, soloQueue?.leaguePoints), inline: true },
-                { name: '⭐ Elo interne', value: `${startElo}${seed && !existing ? ' (seed depuis le rang)' : ''}`, inline: true },
+                { name: '🏅 Rang solo', value: soloQueue ? formatRank(soloQueue.tier, soloQueue.rank, soloQueue.leaguePoints) : 'Non classé', inline: true },
+                { name: '🏅 Rang flex', value: flexQueue ? formatRank(flexQueue.tier, flexQueue.rank, flexQueue.leaguePoints) : 'Non classé', inline: true },
+                { name: '⭐ Elo interne', value: `${startElo}${seed && !existing ? ` (seed depuis ${bestQueue ? 'le rang' : '1000, non classé'})` : ''}`, inline: true },
             )
             .setColor('#57f287');
 

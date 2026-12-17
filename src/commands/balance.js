@@ -10,7 +10,7 @@ const tierChoices = TIERS.map(t => ({ name: TIERS_FR[t] || t, value: t }));
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('balance')
-        .setDescription('Équilibre deux équipes 5v5 à partir des joueurs d\'un salon vocal (elo interne ou rang LoL, filtre par classe).')
+        .setDescription('Équilibre deux équipes 5v5 à partir des joueurs d\'un salon vocal')
         .addChannelOption(o => o
             .setName('salon')
             .setDescription('Salon vocal à balancer (défaut : celui où tu es)')
@@ -66,12 +66,13 @@ module.exports = {
             for (const p of registered) {
                 if (!p.rank_tier && p.summoner_id) {
                     try {
-                        const entry = await riotApi.getSoloQueueEntry(p.summoner_id);
+                        const entry = await riotApi.getBestRankedEntry(p.summoner_id, p.puuid);
                         players.setRank(p.discord_id, entry);
                         Object.assign(p, {
                             rank_tier: entry?.tier ?? null,
                             rank_division: entry?.rank ?? null,
                             rank_lp: entry?.leaguePoints ?? null,
+                            rank_queue: entry?.queueType ?? null,
                         });
                     } catch { /* non classé ou erreur -> gardé tel quel */ }
                 }

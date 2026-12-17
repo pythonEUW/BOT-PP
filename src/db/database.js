@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS players (
     rank_tier         TEXT,                        -- dernier tier classé connu (GOLD...)
     rank_division     TEXT,                        -- IV..I
     rank_lp           INTEGER,                       -- LP
+    rank_queue        TEXT,                        -- file concernée: RANKED_SOLO_5x5 | RANKED_FLEX_SR
     rank_updated_at   TEXT,                        -- date de la dernière synchro du rank
     created_at        TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
@@ -68,6 +69,14 @@ CREATE INDEX IF NOT EXISTS idx_matches_played_at ON matches(played_at);
 CREATE INDEX IF NOT EXISTS idx_events_recorded_at ON game_events(recorded_at);
 `);
 
+// Migration : ajoute rank_queue si la table existait déjà sans la colonne
+try {
+    const cols = db.prepare(`PRAGMA table_info(players)`).all().map(c => c.name);
+    if (!cols.includes('rank_queue')) db.exec(`ALTER TABLE players ADD COLUMN rank_queue TEXT`);
+} catch (e) {
+    console.error('Migration rank_queue:', e.message);
+}
+
 /* ------------------------------ players ------------------------------ */
 
 const stmts = {
@@ -96,7 +105,7 @@ const stmts = {
     `),
     setRank: db.prepare(`
         UPDATE players SET rank_tier = @rank_tier, rank_division = @rank_division,
-            rank_lp = @rank_lp, rank_updated_at = datetime('now'),
+            rank_lp = @rank_lp, rank_queue = @rank_queue, rank_updated_at = datetime('now'),
             updated_at = datetime('now') WHERE discord_id = @discord_id
     `),
     applyResult: db.prepare(`
@@ -159,6 +168,7 @@ const players = {
             rank_tier: entry ? entry.tier : null,
             rank_division: entry ? entry.rank : null,
             rank_lp: entry ? entry.leaguePoints : null,
+            rank_queue: entry ? (entry.queueType || null) : null,
         });
     },
     applyResult(discordId, newElo, won) {

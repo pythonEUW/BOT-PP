@@ -33,7 +33,7 @@ npm start              # lance le bot
 | `CLIENT_ID` | ID de l'application Discord |
 | `GUILD_ID` | ID du serveur privé (déploiement des commandes slash) |
 | `RIOT_API_KEY` | Clé API Riot (compte, rang classé, match-v5) — https://developer.riotgames.com/ |
-| `RIOT_REGION` | Platform routing : `euw1`, `na1`, `kr`… (défaut `euw1`) |
+| `RIOT_REGION` | Platform routing **de secours** : `euw1`, `na1`, `kr`… (défaut `euw1`). La plateforme réelle de chaque compte est auto-détectée via `active-shards` (un compte EUNE n'est pas sur `euw1`) |
 | `RIOT_REGION_CLUSTER` | Regional routing : `europe`, `americas`, `asia`… (défaut `europe`) |
 | `DB_PATH` | Chemin de la BDD SQLite (défaut `./data/bot-pp.db`) |
 | `ELO_START`, `ELO_K` | Elo de départ et coefficient K (défaut 1000 / 32) |
